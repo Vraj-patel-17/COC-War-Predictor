@@ -158,16 +158,18 @@ On Windows PowerShell, use `cmd /c "git show origin/data:data/wars.db > data\war
 
 _Preliminary; the dataset is still growing._
 
-Comparison on 427 decided wars with complete player data (time-ordered cross-validation, tested on 355 wars). All models use the same wars.
+Comparison on 574 decided wars with complete player data (time-ordered cross-validation, tested on 475 wars). All models use the same wars.
 
 | Model | Accuracy | Log loss |
 |---|---|---|
-| Constant (predicts the training win rate) | 0.499 | 0.696 |
-| Phase 1: Town Hall sum | 0.490 | 0.702 |
-| Phase 2: player strength | 0.648 | 0.638 |
-| Phase 1 + Phase 2 | 0.639 | 0.641 |
+| Constant (predicts the training win rate) | 0.514 | 0.695 |
+| Phase 1: Town Hall sum | 0.478 | 0.700 |
+| Phase 2: player strength | 0.657 | 0.645 |
+| Phase 1 + Phase 2 | 0.655 | 0.650 |
 
-Town Hall level alone does no better than chance. Player-strength features (hero levels, hero equipment, war stars) raise accuracy to about 65% (standard error ±0.025) and improve log loss by 0.065 ± 0.019 over the Town Hall model. The estimated improvement varied as the dataset grew (+0.104 at 76 wars, +0.068 at 128, +0.035 at 277, +0.065 at 427). Standard errors assume independent wars, but the same clans appear in many wars, so they are somewhat optimistic. The feature set was fixed before the Phase 2 comparison was first run.
+Town Hall level alone does no better than chance. Player-strength features (hero levels, hero equipment, war stars) raise accuracy to about 66% (standard error ±0.022) and improve log loss by 0.055 ± 0.016 over the Town Hall model. The estimated improvement fluctuated as the dataset grew (+0.104 at 76 wars, +0.068 at 128, +0.035 at 277, +0.065 at 427, +0.055 at 574). Standard errors assume independent wars, but the same clans appear in many wars, so they are somewhat optimistic. The feature set was fixed before the Phase 2 comparison was first run.
+
+
 
 
 
