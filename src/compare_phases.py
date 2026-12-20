@@ -1,3 +1,6 @@
+import json
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 from sklearn.linear_model import LogisticRegression
@@ -9,6 +12,7 @@ MIN_WARS = 60
 
 p1 = pd.read_csv("data/features.csv")
 p2 = pd.read_csv("data/features_players.csv")
+
 
 df = p1.merge(p2, on="war_key")
 df = df[df["label"].notna()].copy()
@@ -57,14 +61,32 @@ def per_war_logloss(p):
 
 
 losses = {}
+results = []
 for name, p in probs.items():
     p = np.array(p)
     acc = ((p > 0.5).astype(int) == y_test).mean()
     losses[name] = per_war_logloss(p)
+    results.append({
+        "Model": name,
+        "Accuracy": round(float(acc), 3),
+        "Log loss": round(float(losses[name].mean()), 3),
+    })
     print(f"{name:<26} acc={acc:.3f} (±{np.sqrt(acc * (1 - acc) / n):.3f})  "
           f"logloss={losses[name].mean():.3f}")
 
 print("\nLog loss improvement over Phase 1 (positive = better), mean ± std. error:")
+improvement = {}
 for name in ("Phase 2: player strength", "Phase 1 + Phase 2"):
     d = losses["Phase 1: TH sum"] - losses[name]
-    print(f"{name:<26} {d.mean():+.4f} ± {d.std(ddof=1) / np.sqrt(n):.4f}")
+    se = d.std(ddof=1) / np.sqrt(n)
+    improvement[name] = {"mean": float(d.mean()), "se": float(se)}
+    print(f"{name:<26} {d.mean():+.4f} ± {se:.4f}")
+
+out = Path("dashboard_data")
+out.mkdir(exist_ok=True)
+(out / "results.json").write_text(json.dumps({
+    "usable_wars": len(df),
+    "tested_wars": int(n),
+    "results": results,
+    "improvement": improvement,
+}, indent=2))

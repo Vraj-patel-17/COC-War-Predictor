@@ -7,16 +7,15 @@ import streamlit as st
 
 DATA = Path(__file__).resolve().parent.parent / "dashboard_data"
 
-# Latest model comparison (from src/compare_phases.py). Update by hand after each rerun.
-RESULTS = pd.DataFrame(
-    {
-        "Model": ["Constant (training win rate)", "Phase 1: Town Hall sum",
-                  "Phase 2: player strength", "Phase 1 + Phase 2"],
-        "Accuracy": [0.510, 0.494, 0.646, 0.637],
-        "Log loss": [0.694, 0.698, 0.644, 0.648],
-    }
-)
-RESULTS_NOTE = "655 decided wars, tested on 545 (time-ordered cross-validation). Accuracy standard error is about ±0.02."
+RESULTS = None
+if (DATA / "results.json").exists():
+    r = json.loads((DATA / "results.json").read_text())
+    RESULTS = pd.DataFrame(r["results"])
+    imp = r["improvement"]["Phase 2: player strength"]
+    RESULTS_NOTE = (
+        f"{r['usable_wars']} decided wars, tested on {r['tested_wars']} (time-ordered cross-validation). "
+        f"Log loss improvement of Phase 2 over Phase 1: {imp['mean']:+.3f} ± {imp['se']:.3f}."
+    )
 
 st.set_page_config(page_title="Clash of Clans War Analytics", layout="wide")
 
@@ -41,8 +40,11 @@ tab1, tab2, tab3, tab4, tab5 = st.tabs(
 
 with tab1:
     st.subheader("Does player strength predict winners better than Town Hall level?")
-    st.dataframe(RESULTS, hide_index=True)
-    st.caption(RESULTS_NOTE)
+    if RESULTS is None:
+        st.info("Model results not available yet.")
+    else:
+        st.dataframe(RESULTS, hide_index=True)
+        st.caption(RESULTS_NOTE)
 
 with tab2:
     st.subheader("Draw rate by team size")

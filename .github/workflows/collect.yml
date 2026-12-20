@@ -11,7 +11,7 @@ permissions:
 jobs:
   collect:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
 
@@ -31,7 +31,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      - run: pip install requests python-dotenv
+      - run: pip install requests python-dotenv pandas numpy scikit-learn
 
       - name: Collect
         env:
@@ -39,6 +39,28 @@ jobs:
           COC_BASE_URL: ${{ secrets.COC_BASE_URL }}
           RUN_ONCE: "1"
         run: python src/collector.py
+
+      - name: Build dashboard data
+        continue-on-error: true
+        run: |
+          python src/features.py
+          python src/features_players.py
+          python src/compare_phases.py
+          python src/export_dashboard_data.py
+
+      - name: Commit dashboard data to main
+        continue-on-error: true
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@users.noreply.github.com"
+          git add dashboard_data
+          if git diff --cached --quiet; then
+            echo "No dashboard changes"
+          else
+            git commit -m "Update dashboard data"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi
 
       - name: Save database to data branch
         run: |
