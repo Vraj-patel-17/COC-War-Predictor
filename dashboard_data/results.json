@@ -1,36 +1,36 @@
 {
-  "usable_wars": 711,
-  "tested_wars": 590,
+  "usable_wars": 718,
+  "tested_wars": 595,
   "results": [
     {
       "Model": "Constant (train mean)",
-      "Accuracy": 0.502,
+      "Accuracy": 0.503,
       "Log loss": 0.695
     },
     {
       "Model": "Phase 1: TH sum",
-      "Accuracy": 0.49,
-      "Log loss": 0.7
+      "Accuracy": 0.486,
+      "Log loss": 0.701
     },
     {
       "Model": "Phase 2: player strength",
-      "Accuracy": 0.649,
-      "Log loss": 0.643
+      "Accuracy": 0.654,
+      "Log loss": 0.645
     },
     {
       "Model": "Phase 1 + Phase 2",
-      "Accuracy": 0.642,
-      "Log loss": 0.648
+      "Accuracy": 0.639,
+      "Log loss": 0.651
     }
   ],
   "improvement": {
     "Phase 2: player strength": {
-      "mean": 0.05722827773096813,
-      "se": 0.014739158165119155
+      "mean": 0.05610475542938588,
+      "se": 0.014796230331941497
     },
     "Phase 1 + Phase 2": {
-      "mean": 0.05176640648537182,
-      "se": 0.015024187788453368
+      "mean": 0.050036304998050195,
+      "se": 0.015059918462714855
     }
   }
 }
