@@ -13,8 +13,10 @@ if (DATA / "results.json").exists():
     RESULTS = pd.DataFrame(r["results"])
     imp = r["improvement"]["Phase 2: player strength"]
     RESULTS_NOTE = (
-        f"{r['usable_wars']} decided wars, tested on {r['tested_wars']} (time-ordered cross-validation). "
-        f"Log loss improvement of Phase 2 over Phase 1: {imp['mean']:+.3f} ± {imp['se']:.3f}."
+        f"{r['usable_wars']} decided wars with complete player data. The earliest wars are used only for training, "
+        f"so models are tested on the later {r['tested_wars']} (time-ordered cross-validation). "
+        f"Log loss improvement of Phase 2 over Phase 1 (positive is better): {imp['mean']:+.3f} ± {imp['se']:.3f}, "
+        "one standard error. It assumes wars are independent, so it is somewhat optimistic."
     )
 
 st.set_page_config(page_title="Clash of Clans War Analytics", layout="wide")

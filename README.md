@@ -1,89 +1,112 @@
-# Clash of Clans Clan War Win Predictor
+# Clash of Clans War Analytics
 
-A machine learning project that predicts the outcome of Clash of Clans clan wars **before any attack happens**, using live data collected from the official Clash of Clans API.
+An exploratory data science project on Clash of Clans clan wars, built on live data from the official API. It asks what shapes war outcomes (matchmaking, draws, lineup strength, map position) and tests one hypothesis along the way: **does player strength (hero levels, war history) explain who wins better than Town Hall level alone?**
 
-The central question: **how much does knowing each player's real strength (hero levels, war history) improve predictions over Town Hall levels alone?**
+**Live dashboard:** https://YOUR-APP.streamlit.app (refreshes automatically every few hours)
 
-> **Status:** work in progress. Data collection (war lineups and player data) runs automatically in the cloud. Model evaluation starts once enough finished wars are collected.
+## Key findings
 
-## Overview
+- **Town Hall level carries no measurable signal.** A model using Town Hall level performs no better than always predicting the training win rate (about 50% accuracy). Matchmaking pairs clans with similar lineups, so there is little to separate them.
+- **Player strength does.** Features built from hero levels, hero equipment and lifetime war stars raise accuracy to about 65% and improve log loss by about 0.055 over the Town Hall model (see Results for the numbers and the uncertainty).
+- **Roughly a quarter of finished wars are exact draws**, usually both clans destroying every base. These wars have no winner to predict and are excluded from modeling.
+- **The effect is modest.** Even with full lineup information, about a third of decided wars go against the prediction.
 
-Clan wars are decided by stars and destruction percentage, and both lineups are visible during the preparation phase. This project predicts the winner from that preparation-phase information only, so there is no leakage from the battle itself.
+More findings (draw rate by team size, stars by map position, how maxed heroes are at each Town Hall level) are in the dashboard and in `notebooks/01_exploration.ipynb`.
 
-The API only exposes wars happening *right now*, with no history. So the project includes its own data pipeline: it snapshots wars as they happen and records the final result when they end.
+## Why the data pipeline matters
 
-### Two-phase comparison
-
-| | Phase 1: Town Hall baseline | Phase 2: player-strength model |
-|---|---|---|
-| Inputs | TH levels, map positions, clan level | Phase 1 features plus hero levels, hero equipment, war stars, trophies |
-| Question | Does the lineup's TH level predict the winner? | Do player-level details add predictive power? |
-| Data | All collected wars | Only wars captured during preparation after player collection started |
-
-The result of interest is the *difference* between the two phases.
+The API only shows wars happening *right now*, with no history. So the project includes its own collection pipeline that snapshots wars as they happen and records the result when they end. The dataset exists only because the pipeline ran, and it keeps growing.
 
 ## How it works
 
 ```
-Clash of Clans API
+Clash of Clans API  (via RoyaleAPI proxy)
         |
         v
-collector.py  (polls ~300 war-active clans)
+collector.py  -- polls ~300 war-active clans on a schedule (GitHub Actions)
         |
-        +--> wars table     (raw war snapshot, updated until the war ends)
-        +--> players table  (compact player stats, fetched once during preparation)
-        |
-        v
-features.py  (lineup features + win/loss label)
+        +--> wars table     raw war snapshot, updated until the war ends
+        +--> players table  compact player stats, fetched once during preparation
         |
         v
-features.csv  -->  train.py (baseline, logistic regression, XGBoost)
+features.py / features_players.py  -- one row per war, label from the final result
+        |
+        v
+compare_phases.py  -- time-ordered cross-validation, Phase 1 vs Phase 2
+        |
+        v
+export_dashboard_data.py  -->  dashboard_data/  -->  Streamlit dashboard
 ```
 
-1. **Clan list:** `build_clan_list.py` searches the API for clans that war frequently and saves their tags.
-2. **War collection:** `collector.py` polls each clan's current war and stores the full raw snapshot, keyed so the same war is never stored twice (even if both clans are tracked).
-3. **Player collection:** for wars still in the preparation phase, the collector fetches each member's profile once and stores a compact record (town hall, hero levels, equipment levels, war stars, trophies). Fetching during preparation means the values match what each side had before any attack.
-4. **Cloud automation:** a GitHub Actions workflow runs the collector on a schedule, so no machine has to stay on. The database is stored on a separate `data` branch.
-5. **Features and label:** `features.py` turns each war into one row comparing the two clans. For finished wars, the clan with more stars wins, and ties go to the higher destruction percentage.
+- **Clan list:** `build_clan_list.py` searches for clans that war frequently (30+ members) and saves their tags.
+- **War snapshots:** `collector.py` stores the full raw JSON for each war. Wars seen from both clans' sides share one key, so nothing is stored twice.
+- **Player snapshots:** for wars still in preparation, the collector fetches each member's profile once and stores a compact record (Town Hall, hero levels, hero equipment, war stars, trophies). Fetching during preparation means the values match what each side had before any attack.
+- **Scheduling:** a GitHub Actions workflow runs the collector roughly every 4 hours, so no machine has to stay on. The database is gzip-compressed and stored on a separate `data` branch (it exceeds GitHub's 100 MB per-file limit uncompressed).
+- **Dashboard refresh:** the same workflow rebuilds the features, reruns the model comparison, exports small summary files to `dashboard_data/`, and commits them to `main`. Streamlit Cloud redeploys on that commit.
 
 ## Features
 
-### Phase 1 (available now)
+All features use preparation-phase information only, so nothing leaks from the battle itself. Clans are ordered by tag as "A" and "B", and every feature is A minus B, so the model cannot learn a bias from which clan was polled.
 
-Built only from preparation-phase information:
+**Phase 1: Town Hall.** Town Hall level statistics per clan (sum, average, max, min, top-10 average), clan level, and map-position matchups (comparing the bases at the same map position, since that is who attacks whom).
 
-- Team size and clan level difference
-- TH level statistics per clan (average, max, min, sum, top-10 average) and their differences
-- **Map-position matchups:** how many positions each clan wins on TH level, comparing the bases at the same map position, since that's who attacks whom
+**Phase 2: player strength.** Average hero level sum, average hero level as a share of max, total hero equipment level, lifetime war stars, and map-position matchups by hero strength.
 
-Clans are ordered by tag as "A" and "B", so the model can't learn a bias from which clan was polled. All features are differences between A and B.
+## Method
 
-### Phase 2 (data being collected)
+- **Label:** the clan with more stars wins; ties go to the higher destruction percentage. Exact ties (draws) are excluded.
+- **Evaluation:** time-ordered cross-validation (5 folds), so every model is tested only on wars newer than its training data.
+- **Same wars for every model:** wars with a winner and complete player data for both lineups.
+- **Models:** logistic regression with standard scaling and L2 regularization (C = 0.3), chosen in advance and not tuned on the results.
+- **Baseline:** a constant model that predicts the training win rate and ignores the lineups. A model only shows signal if it beats this.
+- **Feature set fixed before the comparison:** the Phase 2 features were chosen before any Phase 2 scores were seen.
 
-Per player, stored in the `players` table:
+## Results
 
-- Town Hall level and Town Hall weapon level
-- Hero levels, max levels, and total equipment level per hero
-- Lifetime war stars, trophies, best trophies, experience level
-- Attack and defense wins
+Snapshot from a run on 655 decided wars with complete player data, tested on 545. The dashboard shows the current numbers.
 
-These will be aggregated per clan and per map-position matchup.
+| Model | Accuracy | Log loss |
+|---|---|---|
+| Constant (predicts the training win rate) | 0.510 | 0.694 |
+| Phase 1: Town Hall sum | 0.494 | 0.698 |
+| Phase 2: player strength | 0.646 | 0.644 |
+| Phase 1 + Phase 2 | 0.637 | 0.648 |
+
+Phase 2 improves log loss over Phase 1 by **0.055 ± 0.016** (one standard error). Accuracy has a standard error of about ±0.02. The estimated improvement fluctuated early as data grew (+0.104 at 76 wars, +0.068 at 128, +0.035 at 277) and has been stable near +0.055 since 574 wars. Standard errors assume independent wars, but the same clans appear in many wars, so they are somewhat optimistic.
+
+## Limitations
+
+- **Live data only.** The dataset grows only as the collector runs, and a war that ends between two polls can miss its final result.
+- **Sampling bias.** Only clans with public war logs that war constantly are included, so the findings may not generalize to all clans.
+- **Player data covers fewer wars.** It is captured only for wars seen during preparation, so Phase 2 uses a subset of all decided wars.
+- **Non-independent wars.** The same clans and players recur, which makes the reported uncertainty optimistic.
+- **Modest effect.** Player strength helps, but most of the outcome is not explained by lineups alone.
+- **Draws are excluded.** The models predict the winner of a war that has one; they do not predict whether a war will be drawn.
 
 ## Project structure
 
 ```
 .
-├── .github/workflows/collect.yml   # scheduled cloud collection
+├── .github/workflows/collect.yml   # scheduled collection and dashboard refresh
+├── dashboard_data/                 # small summary files read by the dashboard
 ├── data/
-│   └── clans.txt                   # tracked clan tags (wars.db is gitignored)
-├── notebooks/                      # exploration
+│   └── clans.txt                   # tracked clan tags (database is not in git)
+├── notebooks/
+│   └── 01_exploration.ipynb        # exploration and plots
 ├── src/
 │   ├── build_clan_list.py          # builds data/clans.txt
-│   ├── collector.py                # polls the API, stores wars and player data
-│   ├── features.py                 # wars -> features.csv
-│   ├── train.py                    # baseline and model training
-│   ├── inspect_war.py              # prints the structure of one stored war
-│   ├── inspect_player.py           # prints the structure of one player response
+│   ├── collector.py                # polls the API; stores wars and player data
+│   ├── pull_data.py                # downloads the latest database from the data branch
+│   ├── features.py                 # war snapshots -> Town Hall features and label
+│   ├── features_players.py         # player data -> player-strength features
+│   ├── compare_phases.py           # Phase 1 vs Phase 2 cross-validated comparison
+│   ├── train.py                    # extra baselines (logistic regression, XGBoost)
+│   ├── diagnose_phase2.py          # per-fold results, sign test, calibration
+│   ├── check_players.py            # counts wars with complete player data
+│   ├── export_dashboard_data.py    # database -> dashboard_data/
+│   ├── dashboard.py                # Streamlit dashboard
+│   ├── inspect_war.py              # prints one stored war
+│   ├── inspect_player.py           # prints one player API response
 │   └── test_key.py                 # checks API key and IP setup
 ├── .env.example
 ├── requirements.txt
@@ -94,10 +117,10 @@ These will be aggregated per clan and per map-position matchup.
 
 **Requirements:** Python 3.10+ and a free API key from [developer.clashofclans.com](https://developer.clashofclans.com).
 
-The API ties each key to one IP address. This project uses the [RoyaleAPI proxy](https://docs.royaleapi.com) so the key keeps working from any network. Create your key with the proxy's IP address (check their docs for the current one).
+The API ties each key to one IP address. This project uses the [RoyaleAPI proxy](https://docs.royaleapi.com) so the key works from any network: create your key with the proxy's IP address (check their docs for the current one).
 
 ```bash
-git clone https://github.com/Vraj-patel-17              /COC-War-Predictor.git
+git clone https://github.com/Vraj-patel-17/COC-War-Predictor.git
 cd COC-War-Predictor
 python -m venv .venv
 # Windows: .venv\Scripts\activate    Mac/Linux: source .venv/bin/activate
@@ -117,6 +140,8 @@ Check that the key works:
 python src/test_key.py
 ```
 
+The collected database is not included in the repository, so running the analysis yourself means collecting your own data for a few days first.
+
 ## Usage
 
 ```bash
@@ -126,72 +151,30 @@ python src/build_clan_list.py
 # 2. Collect wars and player data (loops hourly; or use the cloud workflow)
 python src/collector.py
 
-# 3. Build the feature table
+# 3. Build features and compare models
 python src/features.py
+python src/features_players.py
+python src/compare_phases.py
 
-# 4. Train and compare models (needs at least 50 labeled wars)
-python src/train.py
+# 4. Build dashboard data and run the dashboard
+python src/export_dashboard_data.py
+streamlit run src/dashboard.py
 ```
 
 ### Cloud collection
 
-The workflow in `.github/workflows/collect.yml` runs the collector on GitHub Actions and stores the database on a separate `data` branch. Add `COC_API_KEY` and `COC_BASE_URL` as repository secrets to use it. GitHub's scheduler is best-effort, so runs are roughly every 4 hours but not exact.
-
-To pull the latest data for modeling:
+Add `COC_API_KEY` and `COC_BASE_URL` as repository secrets and enable the workflow in `.github/workflows/collect.yml`. It collects data, rebuilds the dashboard files, and saves the compressed database to a `data` branch. To download the latest database locally:
 
 ```bash
-git fetch origin data
-git show origin/data:data/wars.db > data/wars.db
+python src/pull_data.py
 ```
 
-On Windows PowerShell, use `cmd /c "git show origin/data:data/wars.db > data\wars.db"` so the binary file isn't corrupted.
+## Future work
 
-## Evaluation plan
-
-- **Baseline:** "the clan with the higher total TH level wins." A model has to beat this to be worth anything.
-- **Models:** logistic regression and gradient boosting (XGBoost) first, then a small neural network as a comparison.
-- **Split:** time-ordered, so the model is always tested on newer wars than it trained on. With a small dataset, cross-validation will replace the single split for more stable scores.
-- **Metrics:** accuracy, ROC-AUC, and log loss.
-- **Key comparison:** Phase 1 features vs Phase 2 features on the same wars.
-
-## Results
-
-_Preliminary; the dataset is still growing._
-
-Comparison on 655 decided wars with complete player data (time-ordered cross-validation, tested on 545 wars). All models use the same wars.
-
-| Model | Accuracy | Log loss |
-|---|---|---|
-| Constant (predicts the training win rate) | 0.510 | 0.694 |
-| Phase 1: Town Hall sum | 0.494 | 0.698 |
-| Phase 2: player strength | 0.646 | 0.644 |
-| Phase 1 + Phase 2 | 0.637 | 0.648 |
-
-Town Hall level alone does no better than chance. Player-strength features (hero levels, hero equipment, war stars) raise accuracy to about 65% (standard error ±0.02) and improve log loss by 0.055 ± 0.016 over the Town Hall model. The estimated improvement fluctuated early as the dataset grew (+0.104 at 76 wars, +0.068 at 128, +0.035 at 277, +0.065 at 427) and has been stable at +0.055 for the last two runs (574 and 655 wars, which share most of their data). Standard errors assume independent wars, but the same clans appear in many wars, so they are somewhat optimistic. The feature set was fixed before the Phase 2 comparison was first run.
-
-
-
-
-
-## Limitations
-
-- **Live data only.** The API has no history, so the dataset grows only as the collector runs. A war that ends between two polls may be missed, and some wars never get a final label.
-- **Phase 2 has less data.** Player data can only be captured going forward, during a war's preparation phase, so the Phase 2 dataset is a subset of Phase 1.
-- **Sampling bias.** Only clans with public war logs that are actively warring are included.
-- **Matchmaking.** Clans are paired against similar opponents, so Town Hall differences are often small, which may limit what the baseline can learn.
-- **Noisy player stats.** Some fields (such as season attack and defense wins) are often zero for war-focused players.
-- **Ties** are rare and excluded from training.
-- - **Draws are common and excluded.** About a quarter of finished wars end in an exact tie, where both clans 3-star every base. These are likely coordinated "farming" wars between clans, and they have no winner to predict. Models are trained and evaluated only on decided wars, so results apply to wars that have a winner. Draws are not predicted.
-
-## Roadmap
-
-- [x] API access and data collector
-- [x] Cloud collection with GitHub Actions
-- [x] Feature pipeline (Phase 1)
-- [x] Baseline training script
-- [x] Player-level data collection
-- [x] Cross-validated phase 1
-- [ ] Small dashboard for predictions
+- Predict the star margin instead of win/loss, which carries more information per war.
+- Predict draws, which may be quite predictable from clan strength and experience.
+- Model individual attacks (attacker strength vs defender and map position) to get many more rows than wars.
+- Grow the dataset and re-check the Phase 2 effect on newer wars.
 
 ## Disclaimer
 
