@@ -1,10 +1,10 @@
 {
-  "wars_stored": 3816,
-  "wars_ended": 1245,
+  "wars_stored": 3822,
+  "wars_ended": 1246,
   "decided_wars": 950,
-  "wars_with_player_data": 3262,
-  "draw_rate": 0.23694779116465864,
-  "perfect_draw_rate": 0.23694779116465864,
-  "missed_final_rate": 0.6642216788916055,
-  "last_update": "2026-12-26 20:02"
+  "wars_with_player_data": 3268,
+  "draw_rate": 0.2375601926163724,
+  "perfect_draw_rate": 0.2375601926163724,
+  "missed_final_rate": 0.6633261105092091,
+  "last_update": "2026-12-26 23:37"
 }
